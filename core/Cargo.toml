@@ -1,0 +1,15 @@
+[package]
+name = "libhuman-core"
+version = "0.1.0"
+edition = "2024"
+description = "human-like pointer and keyboard input models"
+license = "GPL-3.0-only"
+repository = "https://github.com/khimaros/libhuman"
+publish = false
+
+[lib]
+name = "human"
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }

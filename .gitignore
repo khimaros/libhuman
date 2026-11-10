@@ -1,0 +1,6 @@
+.ruff_cache/
+WORKING.md
+app/dist/
+data/
+__pycache__/
+target/

@@ -1,0 +1,12 @@
+[package]
+name = "human-cdp"
+version = "0.1.0"
+edition = "2024"
+description = "devtools protocol proxy that plays input through libhuman"
+license = "GPL-3.0-only"
+repository = "https://github.com/khimaros/libhuman"
+publish = false
+
+[dependencies]
+libhuman-core = { path = "../core" }
+serde_json = "1"

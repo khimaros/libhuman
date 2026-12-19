@@ -2,7 +2,7 @@ PLAYWRIGHT := 1.64.1
 RUN := mise exec --
 PYTEST := $(RUN) uv run --no-project --with playwright==$(PLAYWRIGHT) python -m unittest -v
 
-PYTHON := capture human libhuman tests training
+PYTHON := capture human libhuman scripts tests training
 TORCH := 2.11.0
 TORCH_INDEX := https://download.pytorch.org/whl/cpu
 
@@ -21,7 +21,7 @@ CLEAN_BUILD := app/dist target .ruff_cache
 # compiles every crate again
 CLEAN_INTERMEDIATES := target
 
-.PHONY: all build core core-arm test-e2e precommit session drill drill-needs train evaluate check-export autoplay clean clean-build clean-intermediates clean-deps
+.PHONY: all build core core-arm lint test test-e2e precommit bump session drill drill-needs train evaluate check-export autoplay clean clean-build clean-intermediates clean-deps
 
 all: build
 
@@ -29,22 +29,33 @@ build:
 	$(RUN) tsc -p app
 
 core:
-	$(RUN) cargo build --release --workspace --lib --bins --examples
+	$(RUN) cargo build --release --locked --workspace --lib --bins --examples
 
 core-arm:
 	$(RUN) rustup target add $(ARM_TARGET)
-	RUSTFLAGS="-C linker=rust-lld -C target-feature=+crt-static" $(RUN) cargo build --release -p libhuman-core --bin human-serve --target $(ARM_TARGET)
+	RUSTFLAGS="-C linker=rust-lld -C target-feature=+crt-static" $(RUN) cargo build --release --locked -p libhuman-core --bin human-serve --target $(ARM_TARGET)
 
-test-e2e: build core
-	$(PYTEST) tests/test_e2e.py tests/test_core.py tests/test_heuristic.py tests/test_intents.py tests/test_cdp.py
-
-precommit: build core
+lint:
 	$(RUN) ruff check $(PYTHON)
 	$(RUN) ruff format --check $(PYTHON)
 	$(RUN) cargo fmt --all --check
 	$(RUN) cargo clippy --workspace --all-targets -- -D warnings
 	cd go && $(RUN) go vet ./...
 	test -z "$$(cd go && $(RUN) gofmt -l .)"
+
+test: build core
+	$(RUN) cargo test --workspace
+	cd go && $(RUN) go test ./...
+	$(RUN) python3 -m unittest -v tests/test_release_workflow.py
+
+test-e2e: build core
+	$(PYTEST) tests/test_e2e.py tests/test_core.py tests/test_heuristic.py tests/test_intents.py tests/test_cdp.py
+
+precommit: build core lint
+	$(RUN) python3 -m unittest -v tests/test_release_workflow.py
+
+bump:
+	$(RUN) python3 scripts/bump.py $(if $(LEVEL),--level $(LEVEL),) $(if $(VERSION),--version $(VERSION),)
 
 session: build
 	$(RUN) python3 -m capture.session $(ARGS)

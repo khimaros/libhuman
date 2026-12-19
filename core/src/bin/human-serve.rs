@@ -7,6 +7,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: human-serve <model.json> <seed>";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn serve(mut model: Model) -> io::Result<()> {
     let mut out = io::stdout().lock();
@@ -19,6 +20,10 @@ fn serve(mut model: Model) -> io::Result<()> {
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if matches!(arguments.as_slice(), [flag] if flag == "--version" || flag == "-V") {
+        println!("human-serve {VERSION}");
+        return ExitCode::SUCCESS;
+    }
     let [path, seed] = arguments.as_slice() else {
         eprintln!("{USAGE}");
         return ExitCode::from(2);

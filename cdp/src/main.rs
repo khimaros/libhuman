@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 const USAGE: &str = "usage: human-cdp [--listen host:port] [--upstream host:port | --pipe read_fd,write_fd] [--model path|heuristic] [--seed n] [--output cdp|x11] [--display :n]";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 const LISTEN: &str = "127.0.0.1:9223";
 const UPSTREAM: &str = "127.0.0.1:9222";
 const TRAINED: &str = "data/trained.json";
@@ -94,6 +95,11 @@ fn start(options: &Options) -> Result<(Hand, TcpListener), String> {
 }
 
 fn main() -> ExitCode {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if matches!(arguments.as_slice(), [flag] if flag == "--version" || flag == "-V") {
+        println!("human-cdp {VERSION}");
+        return ExitCode::SUCCESS;
+    }
     let options = match options() {
         Ok(options) => options,
         Err(error) => {

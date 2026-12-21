@@ -11,10 +11,23 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/release.yml"
+NOTES = ROOT / ".github/release-notes.md"
+MAKEFILE = ROOT / "Makefile"
 SHA_USES = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)")
 FULL_SHA = re.compile(r"^[^@]+@[0-9a-f]{40}$")
 BAD_TAG_GLOB = re.compile(r"v\[0-9\]\+")
 BINARIES = ("human-cdp", "human-serve")
+CANONICAL_TARGETS = (
+    "build",
+    "lint",
+    "test",
+    "test-e2e",
+    "precommit",
+    "bump",
+    "release",
+    "clean",
+    "clean-intermediates",
+)
 
 
 class ReleaseWorkflowTest(unittest.TestCase):
@@ -77,6 +90,29 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertIn("--verify-tag", self.text)
         self.assertIn("--generate-notes", self.text)
         self.assertIn("SHA256SUMS", self.text)
+
+    def test_publish_prepends_release_notes_and_reap_layout(self):
+        publish = self.text.split("\n  publish:\n", 1)[1]
+        self.assertIn("actions/checkout@", publish, "publish job must checkout to read .github/release-notes.md")
+        self.assertIn(".github/release-notes.md", publish)
+        self.assertIn('--notes "$(cat .github/release-notes.md)" --generate-notes', publish)
+        self.assertIn('name="${bin}-${GITHUB_REF_NAME}-${{ matrix.target }}"', self.text)
+        self.assertIn('tar -C dist -czf "dist/${name}.tar.gz" "${name}"', self.text)
+
+    def test_release_notes_template(self):
+        self.assertTrue(NOTES.is_file(), ".github/release-notes.md must exist")
+        notes = NOTES.read_text(encoding="utf-8")
+        self.assertTrue(notes.isascii(), ".github/release-notes.md must be ASCII only")
+        self.assertIn("## install", notes)
+        self.assertIn("## quick start", notes)
+        self.assertIn("reap install -a 'human-cdp-*' github.com/khimaros/libhuman", notes)
+        self.assertIn("reap install -a 'human-serve-*' github.com/khimaros/libhuman", notes)
+        self.assertIn("SHA256SUMS", notes)
+
+    def test_makefile_canonical_targets(self):
+        makefile = MAKEFILE.read_text(encoding="utf-8")
+        for target in CANONICAL_TARGETS:
+            self.assertRegex(makefile, rf"(?m)^{re.escape(target)}:", f"Makefile missing target: {target}")
 
 
 class VersionFlagTest(unittest.TestCase):

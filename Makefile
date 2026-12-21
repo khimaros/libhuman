@@ -15,18 +15,20 @@ ARM_TARGET := armv7-unknown-linux-musleabihf
 # NOT data/ (the captured sessions, trained.json, and trained.pt); no target
 # takes it. no clean-deps: crates, torch and playwright come from uv's, cargo's
 # and go's shared caches, not this tree.
-CLEAN_BUILD := app/dist target .ruff_cache
+CLEAN_BUILD := app/dist dist target .ruff_cache
 # `make clean-intermediates`: target less the files at the top of each
 # release/ dir: libhuman.so and the host and arm human-serve. the next build
 # compiles every crate again
 CLEAN_INTERMEDIATES := target
 
-.PHONY: all build core core-arm lint test test-e2e precommit bump session drill drill-needs train evaluate check-export autoplay clean clean-build clean-intermediates clean-deps
+.PHONY: all app build core core-arm lint test test-e2e precommit bump release session drill drill-needs train evaluate check-export autoplay clean clean-build clean-intermediates clean-deps
 
 all: build
 
-build:
+app:
 	$(RUN) tsc -p app
+
+build: app core
 
 core:
 	$(RUN) cargo build --release --locked --workspace --lib --bins --examples
@@ -43,27 +45,48 @@ lint:
 	cd go && $(RUN) go vet ./...
 	test -z "$$(cd go && $(RUN) gofmt -l .)"
 
-test: build core
+test: build
 	$(RUN) cargo test --workspace
 	cd go && $(RUN) go test ./...
 	$(RUN) python3 -m unittest -v tests/test_release_workflow.py
 
-test-e2e: build core
+test-e2e: build
 	$(PYTEST) tests/test_e2e.py tests/test_core.py tests/test_heuristic.py tests/test_intents.py tests/test_cdp.py
 
-precommit: build core lint
-	$(RUN) python3 -m unittest -v tests/test_release_workflow.py
+precommit: build lint test
 
 bump:
 	$(RUN) python3 scripts/bump.py $(if $(LEVEL),--level $(LEVEL),) $(if $(VERSION),--version $(VERSION),)
 
-session: build
+release: core
+	set -eu; \
+	ver="v$$($(RUN) python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"; \
+	host="$$($(RUN) rustc -vV | sed -n 's/^host: //p')"; \
+	rm -rf dist && mkdir -p dist; \
+	for bin in human-cdp human-serve; do \
+		name="$${bin}-$${ver}-$${host}"; \
+		mkdir -p "dist/$${name}"; \
+		cp "target/release/$${bin}" "dist/$${name}/"; \
+		cp LICENSE README.md "dist/$${name}/"; \
+		tar -C dist -czf "dist/$${name}.tar.gz" "$${name}"; \
+		rm -rf "dist/$${name}"; \
+	done; \
+	name="libhuman-$${ver}-$${host}"; \
+	mkdir -p "dist/$${name}/lib" "dist/$${name}/include"; \
+	cp target/release/libhuman.so target/release/libhuman.a "dist/$${name}/lib/"; \
+	cp core/libhuman.h "dist/$${name}/include/"; \
+	cp LICENSE README.md "dist/$${name}/"; \
+	tar -C dist -czf "dist/$${name}.tar.gz" "$${name}"; \
+	rm -rf "dist/$${name}"; \
+	(cd dist && LC_ALL=C sha256sum *.tar.gz > SHA256SUMS)
+
+session: app
 	$(RUN) python3 -m capture.session $(ARGS)
 
-drill: build
+drill: app
 	$(RUN) python3 -m capture.session --interrupt-delay 0 --chains $(if $(ONLY),$(ONLY),$(DRILLS)) $(ARGS)
 
-drill-needs: build
+drill-needs: app
 	$(RUN) python3 -m capture.session --interrupt-delay 0 --chains drill-mix --mix "$$($(RUN) python3 -m training.needs)" $(ARGS)
 
 train:
@@ -75,7 +98,7 @@ evaluate:
 check-export: core
 	$(TORCH_RUN) -m training.check_export $(ARGS)
 
-autoplay: build core
+autoplay: build
 	$(RUN) uv run --no-project --with playwright==$(PLAYWRIGHT) python -m libhuman.autoplay $(ARGS)
 
 clean-build:
@@ -87,6 +110,7 @@ clean-intermediates:
 		find $$t -regextype posix-extended ! -type d ! -name CACHEDIR.TAG \
 			\( -name '*.d' -o ! -regex "$$t/([^/]+/)?release/[^/]+" \) -delete && \
 		find $$t -mindepth 1 -type d -empty -delete; } || exit 1; done
+	find $(PYTHON) -name __pycache__ -prune -exec rm -rf {} +
 
 clean-deps:
 
